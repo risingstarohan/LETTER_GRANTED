@@ -1,0 +1,169 @@
+package in.letterportal;
+
+import org.apache.pdfbox.pdmodel.PDDocument;
+import org.apache.pdfbox.pdmodel.PDPage;
+import org.apache.pdfbox.pdmodel.PDPageContentStream;
+import org.apache.pdfbox.pdmodel.font.PDType1Font;
+import org.apache.pdfbox.pdmodel.font.Standard14Fonts;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.io.FileSystemResource;
+import org.springframework.core.io.Resource;
+import org.springframework.http.*;
+import org.springframework.web.bind.annotation.*;
+import org.springframework.web.multipart.MultipartFile;
+import org.springframework.web.server.ResponseStatusException;
+import java.io.*;
+import java.nio.file.*;
+import java.time.LocalDate;
+import java.util.*;
+import java.util.stream.Collectors;
+
+@RestController
+public class LetterController {
+    private final LetterRepository repository;
+    private final Path uploadDir;
+
+    public LetterController(LetterRepository repository, @Value("${app.upload-dir}") String uploadDir) throws IOException {
+        this.repository = repository;
+        this.uploadDir = Paths.get(uploadDir).toAbsolutePath().normalize();
+        Files.createDirectories(this.uploadDir);
+    }
+
+    @GetMapping("/api/admin/letters")
+    public List<LetterDto> list() {
+        return repository.findAll().stream().sorted(Comparator.comparing(LetterRecord::getCreatedAt).reversed())
+            .map(this::dto).collect(Collectors.toList());
+    }
+
+    @PostMapping(value="/api/admin/letters/upload", consumes=MediaType.MULTIPART_FORM_DATA_VALUE)
+    public LetterDto upload(@RequestParam String letterId, @RequestParam String recipientName,
+        @RequestParam String title, @RequestParam(required=false, defaultValue="") String designation,
+        @RequestParam(required=false, defaultValue="") String description, @RequestParam("file") MultipartFile file) throws IOException {
+        validate(letterId, recipientName, title);
+        if (file.isEmpty() || file.getSize() > 10 * 1024 * 1024) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "PDF is empty or exceeds 10 MB");
+        if (!"application/pdf".equalsIgnoreCase(file.getContentType()) || !hasPdfSignature(file))
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Please upload a valid PDF file");
+        String stored = UUID.randomUUID() + ".pdf";
+        Files.copy(file.getInputStream(), safePath(stored));
+        try {
+            LetterRecord record = new LetterRecord();
+            fill(record, letterId, recipientName, title, designation, description, stored);
+            return dto(repository.save(record));
+        } catch (RuntimeException ex) {
+            Files.deleteIfExists(safePath(stored));
+            throw ex;
+        }
+    }
+
+    @PostMapping("/api/admin/letters/generate")
+    public LetterDto generate(@RequestBody GenerateRequest req) throws IOException {
+        validate(req.letterId(), req.recipientName(), req.title());
+        String stored = UUID.randomUUID() + ".pdf";
+        createPdf(safePath(stored), req);
+        try {
+            LetterRecord record = new LetterRecord();
+            fill(record, req.letterId(), req.recipientName(), req.title(),
+                nullSafe(req.designation()), nullSafe(req.body()), stored);
+            return dto(repository.save(record));
+        } catch (RuntimeException ex) {
+            Files.deleteIfExists(safePath(stored));
+            throw ex;
+        }
+    }
+
+    @GetMapping("/api/public/letters/{letterId}")
+    public LetterDto lookup(@PathVariable String letterId) {
+        return dto(find(letterId));
+    }
+
+    @GetMapping("/api/public/letters/{letterId}/pdf")
+    public ResponseEntity<Resource> pdf(@PathVariable String letterId, @RequestParam(defaultValue="false") boolean download) {
+        LetterRecord record = find(letterId);
+        FileSystemResource resource = new FileSystemResource(safePath(record.getStoredFilename()));
+        if (!resource.exists()) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "PDF not found");
+        String disposition = (download ? "attachment" : "inline") + "; filename=\"" + record.getLetterId().replaceAll("[^A-Za-z0-9._-]", "_") + ".pdf\"";
+        return ResponseEntity.ok().contentType(MediaType.APPLICATION_PDF)
+            .header(HttpHeaders.CONTENT_DISPOSITION, disposition)
+            .header("X-Content-Type-Options", "nosniff").body(resource);
+    }
+
+    @DeleteMapping("/api/admin/letters/{id}")
+    public ResponseEntity<Void> delete(@PathVariable Long id) throws IOException {
+        LetterRecord record = repository.findById(id).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Letter not found"));
+        repository.delete(record);
+        Files.deleteIfExists(safePath(record.getStoredFilename()));
+        return ResponseEntity.noContent().build();
+    }
+
+    private LetterRecord find(String id) {
+        return repository.findByLetterIdIgnoreCase(id.trim())
+            .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "No letter found for this ID"));
+    }
+    private void validate(String id, String recipient, String title) {
+        if (id == null || !id.trim().matches("[A-Za-z0-9_-]{3,80}"))
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "ID must be 3–80 letters, numbers, hyphens or underscores");
+        if (recipient == null || recipient.isBlank() || recipient.length() > 160 || title == null || title.isBlank() || title.length() > 200)
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Recipient and title are required");
+        if (repository.existsByLetterIdIgnoreCase(id.trim()))
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "This letter ID is already registered");
+    }
+    private boolean hasPdfSignature(MultipartFile file) throws IOException {
+        byte[] bytes = file.getInputStream().readNBytes(5);
+        return Arrays.equals(bytes, "%PDF-".getBytes(java.nio.charset.StandardCharsets.US_ASCII));
+    }
+    private Path safePath(String filename) {
+        Path path = uploadDir.resolve(filename).normalize();
+        if (!path.startsWith(uploadDir)) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid file path");
+        return path;
+    }
+    private void fill(LetterRecord r, String id, String recipient, String title, String designation, String description, String stored) {
+        r.setLetterId(id.trim()); r.setRecipientName(recipient.trim()); r.setTitle(title.trim());
+        r.setDesignation(designation); r.setDescription(description); r.setStoredFilename(stored);
+    }
+    private String nullSafe(String s) { return s == null ? "" : s; }
+    private LetterDto dto(LetterRecord r) {
+        return new LetterDto(r.getId(), r.getLetterId(), r.getRecipientName(), r.getTitle(),
+            r.getDesignation(), r.getDescription(), r.getCreatedAt().toString());
+    }
+    private void createPdf(Path path, GenerateRequest req) throws IOException {
+        try (PDDocument doc = new PDDocument()) {
+            PDPage page = new PDPage();
+            doc.addPage(page);
+            try (PDPageContentStream cs = new PDPageContentStream(doc, page)) {
+                cs.beginText();
+                cs.setFont(new PDType1Font(Standard14Fonts.FontName.HELVETICA_BOLD), 18);
+                cs.newLineAtOffset(72, 730); cs.showText(sanitize(req.title(), 90)); cs.newLineAtOffset(0, -42);
+                cs.setFont(new PDType1Font(Standard14Fonts.FontName.HELVETICA), 11);
+                cs.showText("Date: " + LocalDate.now()); cs.newLineAtOffset(0, -35);
+                cs.showText("To: " + sanitize(req.recipientName(), 100)); cs.newLineAtOffset(0, -20);
+                if (req.designation() != null && !req.designation().isBlank()) {
+                    cs.showText("Designation: " + sanitize(req.designation(), 100)); cs.newLineAtOffset(0, -30);
+                }
+                String body = sanitize(req.body(), 5000);
+                for (String line : wrap(body, 90)) { cs.showText(line); cs.newLineAtOffset(0, -17); }
+                cs.newLineAtOffset(0, -40); cs.showText("Letter ID: " + sanitize(req.letterId(), 80));
+                cs.endText();
+            }
+            doc.save(path.toFile());
+        }
+    }
+    private String sanitize(String s, int max) {
+        if (s == null) return "";
+        return s.replaceAll("[^\\x20-\\x7E]", "?").replaceAll("[\\r\\n\\t]", " ").substring(0, Math.min(s.replaceAll("[^\\x20-\\x7E]", "?").replaceAll("[\\r\\n\\t]", " ").length(), max));
+    }
+    private List<String> wrap(String s, int width) {
+        List<String> lines = new ArrayList<>();
+        for (String paragraph : s.split("\\R")) {
+            StringBuilder line = new StringBuilder();
+            for (String word : paragraph.split("\\s+")) {
+                if (line.length() > 0 && line.length() + word.length() + 1 > width) { lines.add(line.toString()); line.setLength(0); }
+                if (line.length() > 0) line.append(' ');
+                line.append(word);
+            }
+            lines.add(line.toString());
+        }
+        return lines;
+    }
+    public record LetterDto(Long id, String letterId, String recipientName, String title, String designation, String description, String createdAt) {}
+    public record GenerateRequest(String letterId, String recipientName, String title, String designation, String body) {}
+}
