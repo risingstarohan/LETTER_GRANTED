@@ -15,6 +15,9 @@ public class LetterRecord {
     @Column(length = 160) private String domain;
     @Column(length = 500) private String description;
     @Column(nullable = false, length = 500) private String storedFilename;
+    @Lob
+    @Column(name = "pdf_data", columnDefinition = "LONGBLOB")
+    private byte[] pdfData;
     @Column(nullable = false) private Instant createdAt = Instant.now();
 
     public Long getId() { return id; }
@@ -32,5 +35,7 @@ public class LetterRecord {
     public void setDescription(String v) { description = v; }
     public String getStoredFilename() { return storedFilename; }
     public void setStoredFilename(String v) { storedFilename = v; }
+    public byte[] getPdfData() { return pdfData; }
+    public void setPdfData(byte[] v) { pdfData = v; }
     public Instant getCreatedAt() { return createdAt; }
 }

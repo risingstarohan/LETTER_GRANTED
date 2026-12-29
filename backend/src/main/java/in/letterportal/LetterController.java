@@ -6,6 +6,7 @@ import org.apache.pdfbox.pdmodel.PDPageContentStream;
 import org.apache.pdfbox.pdmodel.font.PDType1Font;
 import org.apache.pdfbox.pdmodel.font.Standard14Fonts;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.io.ByteArrayResource;
 import org.springframework.core.io.FileSystemResource;
 import org.springframework.core.io.Resource;
 import org.springframework.http.*;
@@ -49,6 +50,7 @@ public class LetterController {
         try {
             LetterRecord record = new LetterRecord();
             fill(record, letterId, recipientName, title, designation, domain, description, stored);
+            record.setPdfData(Files.readAllBytes(safePath(stored)));
             return dto(repository.save(record));
         } catch (RuntimeException ex) {
             Files.deleteIfExists(safePath(stored));
@@ -65,6 +67,7 @@ public class LetterController {
             LetterRecord record = new LetterRecord();
             fill(record, req.letterId(), req.recipientName(), req.title(),
                 nullSafe(req.designation()), nullSafe(req.domain()), nullSafe(req.body()), stored);
+            record.setPdfData(Files.readAllBytes(safePath(stored)));
             return dto(repository.save(record));
         } catch (RuntimeException ex) {
             Files.deleteIfExists(safePath(stored));
@@ -80,8 +83,14 @@ public class LetterController {
     @GetMapping("/api/public/letters/{letterId}/pdf")
     public ResponseEntity<Resource> pdf(@PathVariable String letterId, @RequestParam(defaultValue="false") boolean download) {
         LetterRecord record = find(letterId);
-        FileSystemResource resource = new FileSystemResource(safePath(record.getStoredFilename()));
-        if (!resource.exists()) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "PDF not found");
+        Resource resource;
+        if (record.getPdfData() != null && record.getPdfData().length > 0) {
+            resource = new ByteArrayResource(record.getPdfData());
+        } else {
+            FileSystemResource fileResource = new FileSystemResource(safePath(record.getStoredFilename()));
+            if (!fileResource.exists()) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "PDF not found");
+            resource = fileResource;
+        }
         String disposition = (download ? "attachment" : "inline") + "; filename=\"" + record.getLetterId().replaceAll("[^A-Za-z0-9._-]", "_") + ".pdf\"";
         return ResponseEntity.ok().contentType(MediaType.APPLICATION_PDF)
             .header(HttpHeaders.CONTENT_DISPOSITION, disposition)
@@ -104,6 +113,7 @@ public class LetterController {
             Files.copy(file.getInputStream(), safePath(stored));
             Files.deleteIfExists(safePath(record.getStoredFilename()));
             record.setStoredFilename(stored);
+            record.setPdfData(Files.readAllBytes(safePath(stored)));
         }
         record.setLetterId(letterId.trim()); record.setRecipientName(recipientName.trim()); record.setTitle(title.trim());
         record.setDesignation(designation); record.setDomain(domain); record.setDescription(description);
