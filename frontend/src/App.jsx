@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react'
 
-const API = import.meta.env.VITE_API_URL || 'http://localhost:8080'
+const API = 'https://lettergranted-production.up.railway.app'
 const blank = { letterId: '', recipientName: '', title: '', designation: '', domain: '', body: '' }
 
 function App() {
