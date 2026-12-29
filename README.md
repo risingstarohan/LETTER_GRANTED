@@ -1,4 +1,4 @@
-# Unique-ID Letter Management Portal
+# ECO CLUB DOCX
 
 React + Spring Boot + MySQL application for registering letters under administrator-defined unique IDs. Admins can upload PDFs or generate PDFs from a template; recipients can look up a letter by ID and view/download it.
 
