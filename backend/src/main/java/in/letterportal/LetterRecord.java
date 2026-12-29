@@ -12,6 +12,7 @@ public class LetterRecord {
     @Column(nullable = false, length = 160) private String recipientName;
     @Column(nullable = false, length = 200) private String title;
     @Column(length = 160) private String designation;
+    @Column(length = 160) private String domain;
     @Column(length = 500) private String description;
     @Column(nullable = false, length = 500) private String storedFilename;
     @Column(nullable = false) private Instant createdAt = Instant.now();
@@ -25,6 +26,8 @@ public class LetterRecord {
     public void setTitle(String v) { title = v; }
     public String getDesignation() { return designation; }
     public void setDesignation(String v) { designation = v; }
+    public String getDomain() { return domain; }
+    public void setDomain(String v) { domain = v; }
     public String getDescription() { return description; }
     public void setDescription(String v) { description = v; }
     public String getStoredFilename() { return storedFilename; }

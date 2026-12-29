@@ -31,14 +31,15 @@ The backend reads:
 - `DB_USERNAME` (default `letters`)
 - `DB_PASSWORD` (default `letters_dev_password`)
 - `JWT_SECRET` (must be a long random secret in production)
-- `ADMIN_USERNAME` / `ADMIN_PASSWORD`
-- `CORS_ORIGIN` (default `http://localhost:5173`)
+- `ADMIN_USERNAME` / `ADMIN_PASSWORD` (used only to create the first database admin account)
+- `CORS_ORIGIN` (default `http://localhost:5173`; `https://eco-docx.vercel.app` is also allowed)
 - `UPLOAD_DIR` (default `./private-uploads`)
 
-Set the same variables in your deployment environment. Do not commit real secrets.
+Set the same variables in your deployment environment. Do not commit real secrets. Admin credentials are stored in the database as a BCrypt password hash; after the first startup, change them from the signed-in admin dashboard. Later environment-variable changes do not overwrite the saved account. The Docker Compose MySQL volume preserves local records across restarts; production deployments should use a persistent MySQL database.
 
 ## Main API
 - `POST /api/auth/login` — admin login; returns a JWT.
+- `POST /api/auth/credentials` — update the signed-in admin username and password; requires `Authorization: Bearer <token>` and the current password.
 - `POST /api/admin/letters/upload` — multipart PDF upload; requires `Authorization: Bearer <token>`.
 - `POST /api/admin/letters/generate` — generate a letter PDF from submitted fields; requires admin token.
 - `GET /api/admin/letters` — list letters; requires admin token.
@@ -47,7 +48,7 @@ Set the same variables in your deployment environment. Do not commit real secret
 - `GET /api/public/letters/{letterId}/pdf` — stream the PDF for viewing/downloading.
 
 ## Security notes before public deployment
-- Replace the demo environment-based single-admin account with managed users and hashed credentials, rate limiting, audit logs, and password reset.
+- This project supports one database-backed administrator. For multiple administrators, add managed users, rate limiting, audit logs, and password reset.
 - Use HTTPS and a strong random `JWT_SECRET`.
 - Keep `UPLOAD_DIR` outside the public web root and restrict filesystem permissions.
 - Public IDs act as lookup keys. If letters contain sensitive information, use an additional recipient verification step (e.g. OTP) instead of relying on an ID alone.

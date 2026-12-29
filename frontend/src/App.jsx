@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react'
 
 const API = import.meta.env.VITE_API_URL || 'http://localhost:8080'
-const blank = { letterId: '', recipientName: '', title: '', designation: '', body: '' }
+const blank = { letterId: '', recipientName: '', title: '', designation: '', domain: '', body: '' }
 
 function App() {
   const [page, setPage] = useState(location.pathname.startsWith('/admin') ? 'admin' : 'lookup')
@@ -9,13 +9,16 @@ function App() {
   const [letter, setLetter] = useState(null)
   const [error, setError] = useState('')
   const [token, setToken] = useState(sessionStorage.getItem('adminToken') || '')
-  const [username, setUsername] = useState('admin')
+  const [username, setUsername] = useState(sessionStorage.getItem('adminUsername') || 'admin')
   const [password, setPassword] = useState('')
   const [letters, setLetters] = useState([])
   const [form, setForm] = useState(blank)
   const [pdf, setPdf] = useState(null)
   const [mode, setMode] = useState('generate')
   const [notice, setNotice] = useState('')
+  const [editing, setEditing] = useState(null)
+  const [editPdf, setEditPdf] = useState(null)
+  const [credentials, setCredentials] = useState({ currentPassword: '', username: sessionStorage.getItem('adminUsername') || 'admin', newPassword: '', confirmPassword: '' })
 
   useEffect(() => {
     const onPop = () => setPage(location.pathname.startsWith('/admin') ? 'admin' : 'lookup')
@@ -50,7 +53,23 @@ function App() {
     e.preventDefault(); setError('')
     try {
       const result = await request('/api/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username, password }) })
-      sessionStorage.setItem('adminToken', result.token); setToken(result.token); setPassword(''); setNotice('Signed in successfully.')
+      sessionStorage.setItem('adminToken', result.token); sessionStorage.setItem('adminUsername', result.username); setToken(result.token); setUsername(result.username); setPassword(''); setCredentials(current => ({ ...current, username: result.username })); setNotice('Signed in successfully.')
+    } catch (err) { setError(err.message) }
+  }
+  async function updateCredentials(e) {
+    e.preventDefault(); setError(''); setNotice('')
+    if (credentials.newPassword && credentials.newPassword.length < 8) return setError('New password must be at least 8 characters.')
+    if (credentials.newPassword !== credentials.confirmPassword) return setError('New passwords do not match.')
+    try {
+      const result = await request('/api/auth/credentials', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ currentPassword: credentials.currentPassword, username: credentials.username, newPassword: credentials.newPassword })
+      }, true)
+      sessionStorage.setItem('adminToken', result.token); sessionStorage.setItem('adminUsername', result.username)
+      setToken(result.token); setUsername(result.username)
+      setCredentials({ currentPassword: '', username: result.username, newPassword: '', confirmPassword: '' })
+      setNotice('Admin credentials updated.')
     } catch (err) { setError(err.message) }
   }
   async function loadLetters() {
@@ -58,20 +77,35 @@ function App() {
     catch (err) { setError(err.message); if (err.message.toLowerCase().includes('token')) logout() }
   }
   useEffect(() => { if (page === 'admin' && token) loadLetters() }, [page, token])
-  function logout() { sessionStorage.removeItem('adminToken'); setToken(''); setLetters([]); setNotice('You have signed out.') }
+  function logout() { sessionStorage.removeItem('adminToken'); sessionStorage.removeItem('adminUsername'); setToken(''); setLetters([]); setNotice('You have signed out.') }
   async function saveLetter(e) {
     e.preventDefault(); setError(''); setNotice('')
     try {
       if (mode === 'upload') {
         if (!pdf) throw new Error('Choose a PDF file first.')
         const data = new FormData()
-        Object.entries({ letterId: form.letterId, recipientName: form.recipientName, title: form.title, designation: form.designation, description: form.body }).forEach(([k,v]) => data.append(k, v))
+        Object.entries({ letterId: form.letterId, recipientName: form.recipientName, title: form.title, designation: form.designation, domain: form.domain, description: form.body }).forEach(([k,v]) => data.append(k, v))
         data.append('file', pdf)
         await request('/api/admin/letters/upload', { method: 'POST', body: data }, true)
       } else {
         await request('/api/admin/letters/generate', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(form) }, true)
       }
       setNotice(`Letter ${form.letterId} registered successfully.`); setForm(blank); setPdf(null); await loadLetters()
+    } catch (err) { setError(err.message) }
+  }
+  function startEdit(item) {
+    setEditing({ ...item, body: item.description || '' })
+    setEditPdf(null)
+    setError(''); setNotice('')
+  }
+  async function updateLetter(e) {
+    e.preventDefault(); setError(''); setNotice('')
+    try {
+      const data = new FormData()
+      Object.entries({ letterId: editing.letterId, recipientName: editing.recipientName, title: editing.title, designation: editing.designation || '', domain: editing.domain || '', description: editing.body || '' }).forEach(([k,v]) => data.append(k, v))
+      if (editPdf) data.append('file', editPdf)
+      await request(`/api/admin/letters/${editing.id}`, { method: 'PUT', body: data }, true)
+      setEditing(null); setEditPdf(null); setNotice(`Letter ${editing.letterId} updated successfully.`); await loadLetters()
     } catch (err) { setError(err.message) }
   }
   async function removeLetter(item) {
@@ -94,16 +128,26 @@ function App() {
           <div className="hint"><span>ⓘ</span> IDs are assigned by the issuing administrator. Check your ID carefully.</div>
           {error && <div className="alert">{error}</div>}
         </form>
-        {letter && <section className="result-card"><div className="result-head"><div className="success-icon">✓</div><div><strong>Letter found</strong><p>Your document is registered and available.</p></div><span className="status">REGISTERED</span></div><div className="result-details"><div><small>LETTER ID</small><strong>{letter.letterId}</strong></div><div><small>RECIPIENT</small><strong>{letter.recipientName}</strong></div><div><small>DOCUMENT</small><strong>{letter.title}</strong></div>{letter.designation && <div><small>DESIGNATION</small><strong>{letter.designation}</strong></div>}</div><div className="result-actions"><a className="primary link-button" href={pdfUrl(letter.letterId)} target="_blank" rel="noreferrer">View PDF ↗</a><a className="secondary link-button" href={pdfUrl(letter.letterId, true)}>↓ Download letter</a></div></section>}
+        {letter && <section className="result-card"><div className="result-head"><div className="success-icon">✓</div><div><strong>Letter found</strong><p>Your document is registered and available.</p></div><span className="status">REGISTERED</span></div><div className="result-details"><div><small>LETTER ID</small><strong>{letter.letterId}</strong></div><div><small>RECIPIENT</small><strong>{letter.recipientName}</strong></div><div><small>DOCUMENT</small><strong>{letter.title}</strong></div>{letter.designation && <div><small>DESIGNATION</small><strong>{letter.designation}</strong></div>}{letter.domain && <div><small>CLUB DOMAIN</small><strong>{letter.domain}</strong></div>}</div><div className="result-actions"><a className="primary link-button" href={pdfUrl(letter.letterId)} target="_blank" rel="noreferrer">View PDF ↗</a><a className="secondary link-button" href={pdfUrl(letter.letterId, true)}>↓ Download letter</a></div></section>}
         <div className="trust-row"><div><span>▣</span><strong>Official documents</strong><small>Registered by administrator</small></div><div><span>⌑</span><strong>Unique ID lookup</strong><small>One ID per letter</small></div><div><span>↓</span><strong>Instant access</strong><small>View or download PDF</small></div></div>
       </section> : <section className="admin-page">
         {!token ? <form className="login-card" onSubmit={login}><div className="eyebrow"><span className="dot"/> ADMINISTRATOR ACCESS</div><h1>Welcome back.</h1><p>Sign in to register and manage official letters.</p><label>USERNAME</label><input value={username} onChange={e => setUsername(e.target.value)} required/><label>PASSWORD</label><input type="password" value={password} onChange={e => setPassword(e.target.value)} required/><button className="primary full" type="submit">Sign in →</button>{error && <div className="alert">{error}</div>}<small className="login-note">Use the administrator credentials configured on your server.</small></form> :
         <><div className="admin-heading"><div><div className="eyebrow"><span className="dot"/> ADMIN WORKSPACE</div><h1>Letter dashboard</h1><p>Register unique IDs, create letters, and manage your documents.</p></div><button className="secondary" onClick={logout}>Sign out</button></div>
         <div className="stats"><div><small>TOTAL REGISTERED</small><strong>{letters.length}</strong></div><div><small>PDF DOCUMENTS</small><strong>{letters.length}</strong></div><div><small>REGISTRATION</small><strong className="stat-live">● Active</strong></div></div>
         <section className="admin-card"><div className="section-title"><div><h2>Register a letter</h2><p>Enter your chosen ID and upload a PDF or generate one.</p></div><div className="mode-toggle"><button className={mode === 'generate' ? 'chosen' : ''} onClick={() => setMode('generate')} type="button">Generate PDF</button><button className={mode === 'upload' ? 'chosen' : ''} onClick={() => setMode('upload')} type="button">Upload PDF</button></div></div>
-        <form className="letter-form" onSubmit={saveLetter}><div className="field"><label>UNIQUE LETTER ID *</label><input placeholder="ECO-2026-001" value={form.letterId} onChange={e => setForm({...form, letterId:e.target.value})} required pattern="[A-Za-z0-9_-]{3,80}"/><small>3–80 letters, numbers, hyphens or underscores.</small></div><div className="field"><label>RECIPIENT NAME *</label><input placeholder="Full name" value={form.recipientName} onChange={e => setForm({...form, recipientName:e.target.value})} required/></div><div className="field"><label>LETTER TITLE *</label><input placeholder="Official Membership Letter" value={form.title} onChange={e => setForm({...form, title:e.target.value})} required/></div><div className="field"><label>DESIGNATION / ROLE</label><input placeholder="Eco Club Member" value={form.designation} onChange={e => setForm({...form, designation:e.target.value})}/></div><div className="field wide"><label>{mode === 'upload' ? 'PDF FILE *' : 'LETTER BODY *'}</label>{mode === 'upload' ? <input type="file" accept="application/pdf,.pdf" onChange={e => setPdf(e.target.files?.[0] || null)} required/> : <textarea placeholder="Write the letter text here…" value={form.body} onChange={e => setForm({...form, body:e.target.value})} rows="5" required/>}</div><div className="form-footer"><span>🔒 Only signed-in administrators can register letters.</span><button className="primary" type="submit">Register letter <span>→</span></button></div></form></section>
-        <section className="admin-card"><div className="section-title"><div><h2>Registered letters</h2><p>Every ID is unique and points to one PDF.</p></div><button className="secondary" onClick={loadLetters}>↻ Refresh</button></div>{letters.length === 0 ? <div className="empty">No letters registered yet. Add your first letter above.</div> : <div className="table-wrap"><table><thead><tr><th>LETTER ID</th><th>RECIPIENT</th><th>TITLE</th><th>REGISTERED</th><th>ACTIONS</th></tr></thead><tbody>{letters.map(item => <tr key={item.id}><td><code>{item.letterId}</code></td><td>{item.recipientName}</td><td>{item.title}</td><td>{new Date(item.createdAt).toLocaleDateString()}</td><td className="actions"><a href={pdfUrl(item.letterId)} target="_blank" rel="noreferrer">View</a><button onClick={() => removeLetter(item)}>Delete</button></td></tr>)}</tbody></table></div>}</section></>}
+        <form className="letter-form" onSubmit={saveLetter}><div className="field"><label>UNIQUE LETTER ID *</label><input placeholder="ECO-2026-001" value={form.letterId} onChange={e => setForm({...form, letterId:e.target.value})} required pattern="[A-Za-z0-9_-]{3,80}"/><small>3–80 letters, numbers, hyphens or underscores.</small></div><div className="field"><label>RECIPIENT NAME *</label><input placeholder="Full name" value={form.recipientName} onChange={e => setForm({...form, recipientName:e.target.value})} required/></div><div className="field"><label>LETTER TITLE *</label><input placeholder="Official Membership Letter" value={form.title} onChange={e => setForm({...form, title:e.target.value})} required/></div><div className="field"><label>DESIGNATION / ROLE</label><input placeholder="Eco Club Member" value={form.designation} onChange={e => setForm({...form, designation:e.target.value})}/></div><div className="field"><label>CLUB DOMAIN</label><input placeholder="Environment, Technology, Arts…" value={form.domain} onChange={e => setForm({...form, domain:e.target.value})}/></div><div className="field wide"><label>{mode === 'upload' ? 'PDF FILE *' : 'LETTER BODY *'}</label>{mode === 'upload' ? <input type="file" accept="application/pdf,.pdf" onChange={e => setPdf(e.target.files?.[0] || null)} required/> : <textarea placeholder="Write the letter text here…" value={form.body} onChange={e => setForm({...form, body:e.target.value})} rows="5" required/>}</div><div className="form-footer"><span>🔒 Only signed-in administrators can register letters.</span><button className="primary" type="submit">Register letter <span>→</span></button></div></form></section>
+        <section className="admin-card"><div className="section-title"><div><h2>Registered letters</h2><p>Every ID is unique and points to one PDF.</p></div><button className="secondary" onClick={loadLetters}>↻ Refresh</button></div>{letters.length === 0 ? <div className="empty">No letters registered yet. Add your first letter above.</div> : <div className="table-wrap"><table><thead><tr><th>LETTER ID</th><th>RECIPIENT</th><th>TITLE</th><th>REGISTERED</th><th>ACTIONS</th></tr></thead><tbody>{letters.map(item => <tr key={item.id}><td><code>{item.letterId}</code></td><td>{item.recipientName}</td><td>{item.title}</td><td>{new Date(item.createdAt).toLocaleDateString()}</td><td className="actions"><a href={pdfUrl(item.letterId)} target="_blank" rel="noreferrer">View</a><button onClick={() => startEdit(item)}>Edit</button><button onClick={() => removeLetter(item)}>Delete</button></td></tr>)}</tbody></table></div>}</section></>}
+        {editing && <div className="modal-backdrop" role="presentation" onMouseDown={e => { if (e.target === e.currentTarget) setEditing(null) }}><form className="edit-modal" onSubmit={updateLetter}><div className="section-title"><div><h2>Edit letter</h2><p>Update every registered detail.</p></div><button type="button" className="icon-button" onClick={() => setEditing(null)}>×</button></div><div className="letter-form"><div className="field"><label>UNIQUE LETTER ID *</label><input value={editing.letterId} onChange={e => setEditing({...editing, letterId:e.target.value})} required pattern="[A-Za-z0-9_-]{3,80}"/></div><div className="field"><label>RECIPIENT NAME *</label><input value={editing.recipientName} onChange={e => setEditing({...editing, recipientName:e.target.value})} required/></div><div className="field"><label>LETTER TITLE *</label><input value={editing.title} onChange={e => setEditing({...editing, title:e.target.value})} required/></div><div className="field"><label>DESIGNATION / ROLE</label><input value={editing.designation || ''} onChange={e => setEditing({...editing, designation:e.target.value})}/></div><div className="field"><label>CLUB DOMAIN</label><input value={editing.domain || ''} onChange={e => setEditing({...editing, domain:e.target.value})}/></div><div className="field"><label>REPLACE PDF</label><input type="file" accept="application/pdf,.pdf" onChange={e => setEditPdf(e.target.files?.[0] || null)}/></div><div className="field wide"><label>LETTER DETAILS / BODY</label><textarea value={editing.body} onChange={e => setEditing({...editing, body:e.target.value})} rows="5"/></div></div><div className="form-footer"><button type="button" className="secondary" onClick={() => setEditing(null)}>Cancel</button><button className="primary" type="submit">Save changes <span>→</span></button></div></form></div>}
         {notice && <div className="notice">{notice}</div>}{error && <div className="alert">{error}</div>}
+        {token && <section className="admin-card"><div className="section-title"><div><h2>Admin credentials</h2><p>Update your sign-in username or password.</p></div></div>
+          <form className="letter-form" onSubmit={updateCredentials}>
+            <div className="field"><label>CURRENT PASSWORD *</label><input type="password" autoComplete="current-password" value={credentials.currentPassword} onChange={e => setCredentials({ ...credentials, currentPassword: e.target.value })} required/></div>
+            <div className="field"><label>USERNAME *</label><input value={credentials.username} onChange={e => setCredentials({ ...credentials, username: e.target.value })} minLength="3" maxLength="80" required/></div>
+            <div className="field"><label>NEW PASSWORD</label><input type="password" autoComplete="new-password" value={credentials.newPassword} onChange={e => setCredentials({ ...credentials, newPassword: e.target.value })} minLength="8" maxLength="72"/><small>Leave blank to keep your current password.</small></div>
+            <div className="field"><label>CONFIRM NEW PASSWORD</label><input type="password" autoComplete="new-password" value={credentials.confirmPassword} onChange={e => setCredentials({ ...credentials, confirmPassword: e.target.value })} minLength="8" maxLength="72"/></div>
+            <div className="form-footer"><span>All other active admin sessions will be signed out.</span><button className="primary" type="submit">Update credentials</button></div>
+          </form>
+        </section>}
       </section>}
     </main>
     <footer><span>© {new Date().getFullYear()} LetterVault</span><span>Official document access portal <b>•</b> Secure by design</span></footer>

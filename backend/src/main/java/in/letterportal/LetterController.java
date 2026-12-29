@@ -38,6 +38,7 @@ public class LetterController {
     @PostMapping(value="/api/admin/letters/upload", consumes=MediaType.MULTIPART_FORM_DATA_VALUE)
     public LetterDto upload(@RequestParam String letterId, @RequestParam String recipientName,
         @RequestParam String title, @RequestParam(required=false, defaultValue="") String designation,
+        @RequestParam(required=false, defaultValue="") String domain,
         @RequestParam(required=false, defaultValue="") String description, @RequestParam("file") MultipartFile file) throws IOException {
         validate(letterId, recipientName, title);
         if (file.isEmpty() || file.getSize() > 10 * 1024 * 1024) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "PDF is empty or exceeds 10 MB");
@@ -47,7 +48,7 @@ public class LetterController {
         Files.copy(file.getInputStream(), safePath(stored));
         try {
             LetterRecord record = new LetterRecord();
-            fill(record, letterId, recipientName, title, designation, description, stored);
+            fill(record, letterId, recipientName, title, designation, domain, description, stored);
             return dto(repository.save(record));
         } catch (RuntimeException ex) {
             Files.deleteIfExists(safePath(stored));
@@ -63,7 +64,7 @@ public class LetterController {
         try {
             LetterRecord record = new LetterRecord();
             fill(record, req.letterId(), req.recipientName(), req.title(),
-                nullSafe(req.designation()), nullSafe(req.body()), stored);
+                nullSafe(req.designation()), nullSafe(req.domain()), nullSafe(req.body()), stored);
             return dto(repository.save(record));
         } catch (RuntimeException ex) {
             Files.deleteIfExists(safePath(stored));
@@ -87,6 +88,28 @@ public class LetterController {
             .header("X-Content-Type-Options", "nosniff").body(resource);
     }
 
+    @PutMapping(value="/api/admin/letters/{id}", consumes=MediaType.MULTIPART_FORM_DATA_VALUE)
+    public LetterDto update(@PathVariable Long id, @RequestParam String letterId,
+        @RequestParam String recipientName, @RequestParam String title,
+        @RequestParam(required=false, defaultValue="") String designation,
+        @RequestParam(required=false, defaultValue="") String domain,
+        @RequestParam(required=false, defaultValue="") String description,
+        @RequestParam(required=false) MultipartFile file) throws IOException {
+        LetterRecord record = repository.findById(id).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Letter not found"));
+        validateUpdate(id, letterId, recipientName, title);
+        if (file != null && !file.isEmpty()) {
+            if (file.getSize() > 10 * 1024 * 1024 || !"application/pdf".equalsIgnoreCase(file.getContentType()) || !hasPdfSignature(file))
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Please upload a valid PDF file under 10 MB");
+            String stored = UUID.randomUUID() + ".pdf";
+            Files.copy(file.getInputStream(), safePath(stored));
+            Files.deleteIfExists(safePath(record.getStoredFilename()));
+            record.setStoredFilename(stored);
+        }
+        record.setLetterId(letterId.trim()); record.setRecipientName(recipientName.trim()); record.setTitle(title.trim());
+        record.setDesignation(designation); record.setDomain(domain); record.setDescription(description);
+        return dto(repository.save(record));
+    }
+
     @DeleteMapping("/api/admin/letters/{id}")
     public ResponseEntity<Void> delete(@PathVariable Long id) throws IOException {
         LetterRecord record = repository.findById(id).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Letter not found"));
@@ -107,6 +130,15 @@ public class LetterController {
         if (repository.existsByLetterIdIgnoreCase(id.trim()))
             throw new ResponseStatusException(HttpStatus.CONFLICT, "This letter ID is already registered");
     }
+    private void validateUpdate(Long id, String letterId, String recipient, String title) {
+        if (letterId == null || !letterId.trim().matches("[A-Za-z0-9_-]{3,80}"))
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "ID must be 3–80 letters, numbers, hyphens or underscores");
+        if (recipient == null || recipient.isBlank() || recipient.length() > 160 || title == null || title.isBlank() || title.length() > 200)
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Recipient and title are required");
+        repository.findByLetterIdIgnoreCase(letterId.trim()).ifPresent(existing -> {
+            if (!existing.getId().equals(id)) throw new ResponseStatusException(HttpStatus.CONFLICT, "This letter ID is already registered");
+        });
+    }
     private boolean hasPdfSignature(MultipartFile file) throws IOException {
         byte[] bytes = file.getInputStream().readNBytes(5);
         return Arrays.equals(bytes, "%PDF-".getBytes(java.nio.charset.StandardCharsets.US_ASCII));
@@ -116,14 +148,14 @@ public class LetterController {
         if (!path.startsWith(uploadDir)) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid file path");
         return path;
     }
-    private void fill(LetterRecord r, String id, String recipient, String title, String designation, String description, String stored) {
+    private void fill(LetterRecord r, String id, String recipient, String title, String designation, String domain, String description, String stored) {
         r.setLetterId(id.trim()); r.setRecipientName(recipient.trim()); r.setTitle(title.trim());
-        r.setDesignation(designation); r.setDescription(description); r.setStoredFilename(stored);
+        r.setDesignation(designation); r.setDomain(domain); r.setDescription(description); r.setStoredFilename(stored);
     }
     private String nullSafe(String s) { return s == null ? "" : s; }
     private LetterDto dto(LetterRecord r) {
         return new LetterDto(r.getId(), r.getLetterId(), r.getRecipientName(), r.getTitle(),
-            r.getDesignation(), r.getDescription(), r.getCreatedAt().toString());
+            r.getDesignation(), r.getDomain(), r.getDescription(), r.getCreatedAt().toString());
     }
     private void createPdf(Path path, GenerateRequest req) throws IOException {
         try (PDDocument doc = new PDDocument()) {
@@ -137,7 +169,10 @@ public class LetterController {
                 cs.showText("Date: " + LocalDate.now()); cs.newLineAtOffset(0, -35);
                 cs.showText("To: " + sanitize(req.recipientName(), 100)); cs.newLineAtOffset(0, -20);
                 if (req.designation() != null && !req.designation().isBlank()) {
-                    cs.showText("Designation: " + sanitize(req.designation(), 100)); cs.newLineAtOffset(0, -30);
+                    cs.showText("Designation: " + sanitize(req.designation(), 100)); cs.newLineAtOffset(0, -20);
+                }
+                if (req.domain() != null && !req.domain().isBlank()) {
+                    cs.showText("Club domain: " + sanitize(req.domain(), 100)); cs.newLineAtOffset(0, -30);
                 }
                 String body = sanitize(req.body(), 5000);
                 for (String line : wrap(body, 90)) { cs.showText(line); cs.newLineAtOffset(0, -17); }
@@ -164,6 +199,6 @@ public class LetterController {
         }
         return lines;
     }
-    public record LetterDto(Long id, String letterId, String recipientName, String title, String designation, String description, String createdAt) {}
-    public record GenerateRequest(String letterId, String recipientName, String title, String designation, String body) {}
+    public record LetterDto(Long id, String letterId, String recipientName, String title, String designation, String domain, String description, String createdAt) {}
+    public record GenerateRequest(String letterId, String recipientName, String title, String designation, String domain, String body) {}
 }
