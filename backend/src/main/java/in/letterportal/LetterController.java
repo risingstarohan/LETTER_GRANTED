@@ -123,16 +123,16 @@ public class LetterController {
             .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "No letter found for this ID"));
     }
     private void validate(String id, String recipient, String title) {
-        if (id == null || !id.trim().matches("[A-Za-z0-9_-]{3,80}"))
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "ID must be 3–80 letters, numbers, hyphens or underscores");
+        if (id == null || !id.trim().matches("[A-Za-z0-9_-]{1,80}"))
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "ID must be 1–80 letters, numbers, hyphens or underscores");
         if (recipient == null || recipient.isBlank() || recipient.length() > 160 || title == null || title.isBlank() || title.length() > 200)
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Recipient and title are required");
         if (repository.existsByLetterIdIgnoreCase(id.trim()))
             throw new ResponseStatusException(HttpStatus.CONFLICT, "This letter ID is already registered");
     }
     private void validateUpdate(Long id, String letterId, String recipient, String title) {
-        if (letterId == null || !letterId.trim().matches("[A-Za-z0-9_-]{3,80}"))
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "ID must be 3–80 letters, numbers, hyphens or underscores");
+        if (letterId == null || !letterId.trim().matches("[A-Za-z0-9_-]{1,80}"))
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "ID must be 1–80 letters, numbers, hyphens or underscores");
         if (recipient == null || recipient.isBlank() || recipient.length() > 160 || title == null || title.isBlank() || title.length() > 200)
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Recipient and title are required");
         repository.findByLetterIdIgnoreCase(letterId.trim()).ifPresent(existing -> {
@@ -176,7 +176,7 @@ public class LetterController {
                 }
                 String body = sanitize(req.body(), 5000);
                 for (String line : wrap(body, 90)) { cs.showText(line); cs.newLineAtOffset(0, -17); }
-                cs.newLineAtOffset(0, -40); cs.showText("Letter ID: " + sanitize(req.letterId(), 80));
+                cs.newLineAtOffset(0, -40); cs.showText("Document ID: " + sanitize(req.letterId(), 80));
                 cs.endText();
             }
             doc.save(path.toFile());
