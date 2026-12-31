@@ -1,0 +1,126 @@
+:root {
+  --eco-forest: #075338;
+  --eco-leaf: #2f9b4b;
+  --eco-lime: #a6c936;
+  --eco-burgundy: #782622;
+  --eco-wash: #eef6f0;
+  --eco-ink: #18372b;
+}
+
+body {
+  color: var(--eco-ink);
+  background: #f6faf7;
+}
+
+.brand {
+  color: var(--eco-forest);
+}
+
+.brand-icon {
+  background: #fff;
+  border-color: #dce9df;
+}
+
+.brand-light,
+.lookup-page h1 span {
+  color: var(--eco-leaf);
+}
+
+.topbar nav button:hover,
+.topbar nav .nav-active {
+  color: var(--eco-forest);
+  background: var(--eco-wash);
+}
+
+.eyebrow {
+  color: var(--eco-forest);
+}
+
+.dot {
+  background: var(--eco-leaf);
+}
+
+.primary {
+  background: var(--eco-forest);
+  box-shadow: 0 5px 13px #07533825;
+}
+
+.primary:hover {
+  background: #043e29;
+}
+
+.secondary {
+  border-color: #d3e3d8;
+  color: #355b45;
+}
+
+.secondary:hover {
+  background: #f2f8f3;
+}
+
+.mode-toggle {
+  background: #edf5ef;
+}
+
+.mode-toggle button.chosen {
+  color: var(--eco-forest);
+  box-shadow: inset 0 0 0 1px #d7e7dc;
+}
+
+.search-row:focus-within,
+.field input:focus,
+.field textarea:focus,
+.login-card input:focus {
+  border-color: #63a878;
+  box-shadow: 0 0 0 3px #e2f1e6;
+}
+
+.actions a,
+.actions button:first-of-type,
+td code {
+  color: var(--eco-forest);
+}
+
+td code {
+  background: #edf6ef;
+}
+
+.actions button {
+  color: var(--eco-burgundy);
+}
+
+.stats .stat-live,
+.success-icon,
+.status,
+.notice {
+  color: var(--eco-forest);
+}
+
+.status,
+.success-icon,
+.notice {
+  background: #e8f4e9;
+}
+
+.status {
+  border: 1px solid #d2e9d5;
+}
+
+.field select {
+  border-color: #cbded3;
+  box-shadow: inset 3px 0 var(--eco-leaf);
+  color: var(--eco-forest);
+}
+
+.field select:focus {
+  border-color: #63a878;
+  box-shadow: inset 3px 0 var(--eco-leaf), 0 0 0 3px #e2f1e6;
+}
+
+.field select option {
+  color: var(--eco-forest);
+}
+
+.field:has(select)::after {
+  border-color: var(--eco-forest);
+}
