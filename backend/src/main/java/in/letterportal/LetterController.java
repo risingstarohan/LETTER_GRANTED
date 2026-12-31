@@ -40,6 +40,7 @@ public class LetterController {
     public LetterDto upload(@RequestParam String letterId, @RequestParam String recipientName,
         @RequestParam String title, @RequestParam(required=false, defaultValue="") String designation,
         @RequestParam(required=false, defaultValue="") String domain,
+        @RequestParam(required=false) String category,
         @RequestParam(required=false, defaultValue="") String description, @RequestParam("file") MultipartFile file) throws IOException {
         validate(letterId, recipientName, title);
         if (file.isEmpty() || file.getSize() > 10 * 1024 * 1024) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "PDF is empty or exceeds 10 MB");
@@ -49,7 +50,7 @@ public class LetterController {
         Files.copy(file.getInputStream(), safePath(stored));
         try {
             LetterRecord record = new LetterRecord();
-            fill(record, letterId, recipientName, title, designation, domain, description, stored);
+            fill(record, letterId, recipientName, title, designation, domain, category, description, stored);
             record.setPdfData(Files.readAllBytes(safePath(stored)));
             return dto(repository.save(record));
         } catch (RuntimeException ex) {
@@ -66,7 +67,7 @@ public class LetterController {
         try {
             LetterRecord record = new LetterRecord();
             fill(record, req.letterId(), req.recipientName(), req.title(),
-                nullSafe(req.designation()), nullSafe(req.domain()), nullSafe(req.body()), stored);
+                nullSafe(req.designation()), nullSafe(req.domain()), req.category(), nullSafe(req.body()), stored);
             record.setPdfData(Files.readAllBytes(safePath(stored)));
             return dto(repository.save(record));
         } catch (RuntimeException ex) {
@@ -102,6 +103,7 @@ public class LetterController {
         @RequestParam String recipientName, @RequestParam String title,
         @RequestParam(required=false, defaultValue="") String designation,
         @RequestParam(required=false, defaultValue="") String domain,
+        @RequestParam(required=false) String category,
         @RequestParam(required=false, defaultValue="") String description,
         @RequestParam(required=false) MultipartFile file) throws IOException {
         LetterRecord record = repository.findById(id).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Letter not found"));
@@ -116,7 +118,7 @@ public class LetterController {
             record.setPdfData(Files.readAllBytes(safePath(stored)));
         }
         record.setLetterId(letterId.trim()); record.setRecipientName(recipientName.trim()); record.setTitle(title.trim());
-        record.setDesignation(designation); record.setDomain(domain); record.setDescription(description);
+        record.setDesignation(designation); record.setDomain(domain); record.setCategory(normalizeCategory(category)); record.setDescription(description);
         return dto(repository.save(record));
     }
 
@@ -158,14 +160,21 @@ public class LetterController {
         if (!path.startsWith(uploadDir)) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid file path");
         return path;
     }
-    private void fill(LetterRecord r, String id, String recipient, String title, String designation, String domain, String description, String stored) {
+    private void fill(LetterRecord r, String id, String recipient, String title, String designation, String domain, String category, String description, String stored) {
         r.setLetterId(id.trim()); r.setRecipientName(recipient.trim()); r.setTitle(title.trim());
-        r.setDesignation(designation); r.setDomain(domain); r.setDescription(description); r.setStoredFilename(stored);
+        r.setDesignation(designation); r.setDomain(domain); r.setCategory(normalizeCategory(category)); r.setDescription(description); r.setStoredFilename(stored);
+    }
+    private String normalizeCategory(String category) {
+        if (category == null || category.isBlank()) return "CLUB_MEMBERSHIP";
+        String normalized = category.trim().toUpperCase(Locale.ROOT);
+        if (!normalized.equals("CLUB_MEMBERSHIP") && !normalized.equals("EVENT_CERTIFICATE"))
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Choose a valid document category");
+        return normalized;
     }
     private String nullSafe(String s) { return s == null ? "" : s; }
     private LetterDto dto(LetterRecord r) {
         return new LetterDto(r.getId(), r.getLetterId(), r.getRecipientName(), r.getTitle(),
-            r.getDesignation(), r.getDomain(), r.getDescription(), r.getCreatedAt().toString());
+            r.getDesignation(), r.getDomain(), r.getCategory(), r.getDescription(), r.getCreatedAt().toString());
     }
     private void createPdf(Path path, GenerateRequest req) throws IOException {
         try (PDDocument doc = new PDDocument()) {
@@ -209,6 +218,6 @@ public class LetterController {
         }
         return lines;
     }
-    public record LetterDto(Long id, String letterId, String recipientName, String title, String designation, String domain, String description, String createdAt) {}
-    public record GenerateRequest(String letterId, String recipientName, String title, String designation, String domain, String body) {}
+    public record LetterDto(Long id, String letterId, String recipientName, String title, String designation, String domain, String category, String description, String createdAt) {}
+    public record GenerateRequest(String letterId, String recipientName, String title, String designation, String domain, String body, String category) {}
 }

@@ -14,6 +14,7 @@ public class LetterRecord {
     @Column(length = 160) private String designation;
     @Column(length = 160) private String domain;
     @Column(length = 500) private String description;
+    @Column(length = 40) private String category = "CLUB_MEMBERSHIP";
     @Column(nullable = false, length = 500) private String storedFilename;
     @Lob
     @Column(name = "pdf_data", columnDefinition = "LONGBLOB")
@@ -33,6 +34,8 @@ public class LetterRecord {
     public void setDomain(String v) { domain = v; }
     public String getDescription() { return description; }
     public void setDescription(String v) { description = v; }
+    public String getCategory() { return category == null ? "CLUB_MEMBERSHIP" : category; }
+    public void setCategory(String v) { category = v; }
     public String getStoredFilename() { return storedFilename; }
     public void setStoredFilename(String v) { storedFilename = v; }
     public byte[] getPdfData() { return pdfData; }
