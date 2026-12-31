@@ -17,3 +17,46 @@
 button[aria-busy="true"] {
   cursor: wait;
 }
+
+.field select {
+  width: 100%;
+  appearance: none;
+  padding: 12px 40px 12px 14px;
+  border: 1px solid #cbded3;
+  border-radius: 8px;
+  outline: 0;
+  background: #f5faf7;
+  box-shadow: inset 3px 0 #548b6b;
+  color: #244b38;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.field select:focus {
+  border-color: #548b6b;
+  box-shadow: inset 3px 0 #548b6b, 0 0 0 3px #e4f0e8;
+}
+
+.field select option {
+  background: #fff;
+  color: #244b38;
+}
+
+.field:has(select) {
+  position: relative;
+}
+
+.field:has(select)::after {
+  position: absolute;
+  right: 16px;
+  bottom: 16px;
+  width: 8px;
+  height: 8px;
+  border-right: 2px solid #548b6b;
+  border-bottom: 2px solid #548b6b;
+  content: '';
+  pointer-events: none;
+  transform: rotate(45deg);
+}
