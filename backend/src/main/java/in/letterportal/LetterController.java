@@ -22,10 +22,12 @@ import java.util.stream.Collectors;
 @RestController
 public class LetterController {
     private final LetterRepository repository;
+    private final LetterCategoryRepository categoryRepository;
     private final Path uploadDir;
 
-    public LetterController(LetterRepository repository, @Value("${app.upload-dir}") String uploadDir) throws IOException {
+    public LetterController(LetterRepository repository, LetterCategoryRepository categoryRepository, @Value("${app.upload-dir}") String uploadDir) throws IOException {
         this.repository = repository;
+        this.categoryRepository = categoryRepository;
         this.uploadDir = Paths.get(uploadDir).toAbsolutePath().normalize();
         Files.createDirectories(this.uploadDir);
     }
@@ -34,6 +36,40 @@ public class LetterController {
     public List<LetterDto> list() {
         return repository.findAll().stream().sorted(Comparator.comparing(LetterRecord::getCreatedAt).reversed())
             .map(this::dto).collect(Collectors.toList());
+    }
+
+    @GetMapping("/api/admin/categories")
+    public List<CategoryDto> categories() {
+        return categoryRepository.findAll().stream()
+            .sorted(Comparator.comparing(LetterCategory::getName, String.CASE_INSENSITIVE_ORDER))
+            .map(category -> categoryDto(category, categoryDocumentCount(category.getCategoryKey())))
+            .collect(Collectors.toList());
+    }
+
+    @PostMapping("/api/admin/categories")
+    public CategoryDto createCategory(@RequestBody CategoryRequest req) {
+        if (req.name() == null || !req.name().trim().matches("[A-Za-z0-9][A-Za-z0-9 &()_.'-]{0,79}"))
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Category name must be 1-80 letters, numbers, spaces, or basic punctuation");
+        String name = req.name().trim();
+        if (categoryRepository.existsByNameIgnoreCase(name))
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "A category with this name already exists");
+        String key = categoryKey(name);
+        if (categoryRepository.existsById(key))
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "A category with a similar name already exists");
+        LetterCategory category = categoryRepository.save(new LetterCategory(key, name));
+        return categoryDto(category, 0);
+    }
+
+    @DeleteMapping("/api/admin/categories/{categoryKey}")
+    public ResponseEntity<Void> deleteCategory(@PathVariable String categoryKey) {
+        LetterCategory category = categoryRepository.findById(categoryKey)
+            .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Category not found"));
+        if ("CLUB_MEMBERSHIP".equals(categoryKey))
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "The default Club Membership category cannot be removed");
+        if (categoryDocumentCount(categoryKey) > 0)
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Move all documents out of this category before removing it");
+        categoryRepository.delete(category);
+        return ResponseEntity.noContent().build();
     }
 
     @PostMapping(value="/api/admin/letters/upload", consumes=MediaType.MULTIPART_FORM_DATA_VALUE)
@@ -167,9 +203,19 @@ public class LetterController {
     private String normalizeCategory(String category) {
         if (category == null || category.isBlank()) return "CLUB_MEMBERSHIP";
         String normalized = category.trim().toUpperCase(Locale.ROOT);
-        if (!normalized.equals("CLUB_MEMBERSHIP") && !normalized.equals("EVENT_CERTIFICATE"))
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Choose a valid document category");
+        if (!categoryRepository.existsById(normalized))
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Choose an available document category");
         return normalized;
+    }
+    private String categoryKey(String name) {
+        return name.toUpperCase(Locale.ROOT).replaceAll("[^A-Z0-9]+", "_").replaceAll("^_|_$", "");
+    }
+    private long categoryDocumentCount(String categoryKey) {
+        long count = repository.countByCategory(categoryKey);
+        return "CLUB_MEMBERSHIP".equals(categoryKey) ? count + repository.countByCategoryIsNull() : count;
+    }
+    private CategoryDto categoryDto(LetterCategory category, long documentCount) {
+        return new CategoryDto(category.getCategoryKey(), category.getName(), documentCount);
     }
     private String nullSafe(String s) { return s == null ? "" : s; }
     private LetterDto dto(LetterRecord r) {
@@ -220,4 +266,6 @@ public class LetterController {
     }
     public record LetterDto(Long id, String letterId, String recipientName, String title, String designation, String domain, String category, String description, String createdAt) {}
     public record GenerateRequest(String letterId, String recipientName, String title, String designation, String domain, String body, String category) {}
+    public record CategoryRequest(String name) {}
+    public record CategoryDto(String key, String name, long documentCount) {}
 }
